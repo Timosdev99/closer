@@ -1,13 +1,13 @@
 const http = require("http"), fs = require("fs"), path = require("path");
 const { WebSocketServer } = require("ws");
 
-const read = f => fs.readFileSync(path.join(__dirname, f));
-const page = read("index.html").toString();
+const read = file => fs.readFileSync(file);
+const page = read(path.join(__dirname, "index.html")).toString();
 const assets = {
-  "/favicon.ico": ["image/x-icon", read("favicon.ico")],
-  "/favicon.svg": ["image/svg+xml", read("favicon.svg")],
-  "/apple-touch-icon.png": ["image/png", read("apple-touch-icon.png")],
-  "/og.png": ["image/png", read("og.png")],
+  "/favicon.ico": ["image/x-icon", read(path.join(__dirname, "favicon.ico"))],
+  "/favicon.svg": ["image/svg+xml", read(path.join(__dirname, "favicon.svg"))],
+  "/apple-touch-icon.png": ["image/png", read(path.join(__dirname, "apple-touch-icon.png"))],
+  "/og.png": ["image/png", read(path.join(__dirname, "og.png"))],
 };
 const server = http.createServer((req, res) => {
   const asset = assets[req.url.split("?")[0]];
@@ -111,7 +111,7 @@ wss.on("connection", ws => {
   });
 });
 
-// drop sockets that silently died
+// drop sockets that silently died 
 setInterval(() => wss.clients.forEach(ws => {
   if (!ws.alive) return ws.terminate();
   ws.alive = false;
