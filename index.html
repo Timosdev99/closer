@@ -1,0 +1,157 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Closer, meet someone one card at a time</title>
+<meta name="description" content="A live question card game for two people who are just getting to know each other.">
+<meta name="theme-color" content="#2a0f38">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Closer">
+<meta property="og:title" content="Closer, meet someone one card at a time">
+<meta property="og:description" content="Secret questions, live answers and a swipe to move on. Can you get closer?">
+<meta property="og:url" content="__ORIGIN__/">
+<meta property="og:image" content="__ORIGIN__/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Closer, two overlapping question cards">
+<meta name="twitter:card" content="summary_large_image">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#2a0f38;color:#fff4ea;font:17px/1.5 "Bricolage Grotesque",system-ui,sans-serif;overflow-x:hidden}
+main{max-width:440px;min-height:100vh;margin:auto;padding:28px 20px;display:flex;flex-direction:column;gap:18px}
+h1{font-size:clamp(3rem,15vw,4.4rem);line-height:.95;letter-spacing:-.04em}
+h2{font-size:1.9rem;line-height:1.12}
+input,textarea{font:inherit;color:inherit;width:100%;padding:14px;border-radius:16px;border:2px solid #fff3;background:#fff1}
+input:focus,textarea:focus,button:focus-visible,.card:focus-visible{outline:3px solid #ffd166;outline-offset:3px}
+input[type=checkbox]{width:auto;margin-right:8px}
+button{font:800 1.05rem "Bricolage Grotesque",system-ui;padding:16px;border:0;border-radius:99px;background:#fff4ea;color:#1f0a2a;cursor:pointer;transition:transform .15s}
+button:active{transform:scale(.95)}
+.stack{position:relative;height:320px;margin:8px 14px}
+.stack i{position:absolute;inset:0;border-radius:28px;background:#5ee0c8;animation:l 5s ease-in-out infinite alternate}
+.stack i+i{background:#ff5d73;animation-name:r}
+@keyframes l{from{transform:rotate(-4deg)}to{transform:rotate(-9deg)}}
+@keyframes r{from{transform:rotate(3deg)}to{transform:rotate(8deg)}}
+.stack .card{position:absolute;inset:0}
+.card{background:var(--c,#ffd166);color:#1f0a2a;border-radius:28px;padding:28px;min-height:320px;display:flex;flex-direction:column;justify-content:space-between;gap:18px;overflow-wrap:anywhere;user-select:none}
+.swipe{touch-action:pan-y;cursor:grab}
+.in{animation:in .6s cubic-bezier(.3,1.5,.5,1)}
+@keyframes in{from{transform:translateY(60px) rotate(8deg) scale(.8);opacity:0}}
+.hint{text-align:center;opacity:.8}
+.bar{height:8px;background:#fff2;border-radius:9px}.bar b{display:block;height:100%;background:#ffd166;border-radius:9px}
+ol{padding-left:22px}li{margin-bottom:8px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<main id="app"></main>
+<script>
+const app = document.getElementById("app"), colors = ["#ff5d73", "#5ee0c8"];
+let ws;
+const send = o => ws.readyState === 1 && (ws.send(JSON.stringify(o)), true);
+// sessionStorage survives reloads and keeps two test tabs as separate players
+const load = k => { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } };
+const save = (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const forget = () => { try { sessionStorage.clear(); } catch {} };
+const status = document.body.appendChild(document.createElement("p"));
+status.style.cssText = "position:fixed;bottom:12px;left:0;right:0;text-align:center;pointer-events:none";
+let view = "";
+function el(tag, text, props) { const e = Object.assign(document.createElement(tag), props); if (text) e.textContent = text; return e; }
+function show(key, ...kids) { if (key === view) return; view = key; app.replaceChildren(...kids); scrollTo(0, 0); }
+
+// onSwipe(direction) returns false to refuse, and the card springs back
+function swipeable(card, onSwipe) {
+  let x0 = null, dx = 0;
+  const move = (x, t) => { card.style.transition = t; card.style.transform = `translateX(${x}px) rotate(${x / 18}deg)`; };
+  const finish = dir => {
+    if (onSwipe(dir) === false) return move(0, ".4s cubic-bezier(.3,1.6,.5,1)");
+    navigator.vibrate?.(25);
+    move(dir * 600, ".35s ease-in");
+  };
+  card.classList.add("swipe"); card.tabIndex = 0;
+  card.onpointerdown = e => { x0 = e.clientX; dx = 0; card.setPointerCapture(e.pointerId); card.classList.remove("in"); };
+  card.onpointermove = e => { if (x0 !== null) move(dx = e.clientX - x0, "none"); };
+  card.onpointerup = () => { x0 = null; Math.abs(dx) > 90 ? finish(Math.sign(dx)) : move(0, ".3s"); dx = 0; };
+  card.onpointercancel = () => { x0 = null; dx = 0; move(0, ".3s"); };
+  card.onkeydown = e => { if (e.key === "ArrowLeft") finish(-1); if (e.key === "ArrowRight") finish(1); };
+}
+
+function landing() {
+  const samples = ["What makes you feel wanted?", "Describe your perfect first meet-up.", "What are you weirdly competitive about?", "What should I know that your profile would never say?"];
+  let n = 0;
+  const stack = el("div", "", { className: "stack" });
+  const demo = () => {
+    const card = el("div", "", { className: "card in" });
+    card.append(el("p", "Try it: swipe me"), el("h2", samples[n++ % samples.length]), el("p", "From the deck"));
+    swipeable(card, () => { setTimeout(() => { card.remove(); demo(); }, 300); });
+    stack.append(card);
+  };
+  stack.append(el("i"), el("i")); demo();
+  const steps = el("ol");
+  ["Create a room and send your match the link.", "Each of you writes up to five secret questions.", "Answer card by card. Swipe to pass or move on."].forEach(t => steps.append(el("li", t)));
+  show("landing", el("h1", "Get closer before you meet."), el("p", "A live question card game for two people who are just getting to know each other."),
+    stack, el("button", "Start playing", { onclick: join }), el("h2", "How it works"), steps,
+    el("p", "Icebreakers, real talk and romance. A spicy round opens only if you both say yes."));
+}
+
+function join() {
+  const name = el("input", "", { placeholder: "Your name", maxLength: 20 });
+  const code = el("input", "", { placeholder: "Room code (empty creates a room)", value: location.hash.slice(1), maxLength: 6 });
+  const spicy = el("input", "", { type: "checkbox" }), label = el("label");
+  label.append(spicy, "I’m 18+ and up for spicy questions");
+  show("join", el("h1", location.hash ? "Your match is waiting." : "Set the table."), name, code, label,
+    el("button", "Join the room", { onclick: () => send({ type: "join", name: name.value, code: code.value, spicy: spicy.checked }) }));
+}
+const saved = load("seat");
+if (saved && (!location.hash || location.hash.slice(1).toUpperCase() === saved.code)) show("back", el("h2", "Getting you back in…"));
+else { forget(); location.hash ? join() : landing(); }
+
+function connect() {
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host);
+  ws.onopen = () => { status.textContent = ""; const seat = load("seat"); if (seat) send({ type: "rejoin", ...seat }); };
+  ws.onclose = e => {
+    if (e.code === 4000) return show("moved", el("h2", "This game is open in another tab."));
+    status.textContent = "Reconnecting…";
+    setTimeout(connect, 1500);
+  };
+  ws.onmessage = receive;
+}
+function receive(e) {
+  const s = JSON.parse(e.data);
+  if (s.error) { forget(); alert(s.error); location.href = location.pathname; return; }
+  save("seat", { code: s.code, token: s.token });
+  status.textContent = s.online[1 - s.me] === false ? (s.names[1 - s.me] + " is reconnecting…") : "";
+  const other = s.names[1 - s.me] || "your match";
+  if (!s.started) {
+    if (s.ready[s.me]) return show("wait", el("h2", "Questions sealed. Waiting for " + other + "."), el("p", "Room code: " + s.code));
+    const inputs = [1, 2, 3, 4, 5].map(n => el("input", "", { placeholder: "Question " + n, maxLength: 140 }));
+    inputs.forEach((input, i) => { input.value = load("q" + i) || ""; input.oninput = () => save("q" + i, input.value); });
+    const copy = el("button", "Copy invite link", { onclick: () => navigator.clipboard?.writeText(location.origin + "/#" + s.code).then(() => copy.textContent = "Link copied") });
+    return show("write", el("h2", "Five secret questions"), el("p", "Room code: " + s.code), copy, ...inputs,
+      el("button", "Seal my questions", { onclick: () => send({ type: "questions", qs: inputs.map(i => i.value) }) }));
+  }
+  if (s.done) return show("done", el("h1", "That was fun."), el("p", "Want another round? Ask " + other + "."), el("button", "Play again", { onclick: () => { forget(); location.href = location.pathname; } }));
+  const c = s.card, mine = c.to === s.me, answered = c.answer !== null;
+  const card = el("section", "", { className: "card in" });
+  card.style.setProperty("--c", c.from === null ? "#ffd166" : colors[c.from]);
+  card.append(el("p", c.from === null ? "From the deck" : c.from === s.me ? "Your secret question" : "A secret from " + other), el("h2", c.q),
+    el("p", answered ? (mine ? "You" : other) + ": " + c.answer : mine ? "Your turn" : other + " is answering…"));
+  const bar = el("div", "", { className: "bar" }), fill = el("b");
+  fill.style.width = (s.i + 1) / s.total * 100 + "%"; bar.append(fill);
+  const kids = [bar, card];
+  if (answered) {
+    swipeable(card, () => send({ type: "next", i: s.i }));
+    kids.push(el("p", "Swipe the card for the next one", { className: "hint" }));
+  } else if (mine) {
+    const box = el("textarea", "", { placeholder: "Type your answer", maxLength: 300, rows: 3 });
+    swipeable(card, dir => {
+      if (dir > 0 && !box.value.trim()) { box.focus(); return false; }
+      return send({ type: "answer", i: s.i, text: dir > 0 ? box.value : "" });
+    });
+    box.value = load("a" + s.i) || "";
+    box.oninput = () => save("a" + s.i, box.value);
+    kids.push(box, el("p", "Swipe right to send, left to pass", { className: "hint" }));
+  }
+  show("card" + s.i + answered, ...kids);
+}
+connect();
+</script>
