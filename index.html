@@ -39,6 +39,11 @@ button:active{transform:scale(.95)}
 .in{animation:in .6s cubic-bezier(.3,1.5,.5,1)}
 @keyframes in{from{transform:translateY(60px) rotate(8deg) scale(.8);opacity:0}}
 .hint{text-align:center;opacity:.8}
+.chat{display:flex;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto}
+.chat p{max-width:85%;padding:8px 14px;border-radius:18px;background:#fff2;overflow-wrap:anywhere;align-self:flex-start}
+.chat p.me{align-self:flex-end;background:#fff4ea;color:#1f0a2a}
+.row{display:flex;gap:8px}.row button{padding:12px 20px}
+.answered{min-height:220px}
 .bar{height:8px;background:#fff2;border-radius:9px}.bar b{display:block;height:100%;background:#ffd166;border-radius:9px}
 ol{padding-left:22px}li{margin-bottom:8px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -54,7 +59,11 @@ const save = (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } c
 const forget = () => { try { sessionStorage.clear(); } catch {} };
 const status = document.body.appendChild(document.createElement("p"));
 status.style.cssText = "position:fixed;bottom:12px;left:0;right:0;text-align:center;pointer-events:none";
-let view = "";
+let view = "", endsAt = 0, updateChat = () => {};
+setInterval(() => {
+  const clock = document.getElementById("clock");
+  if (clock) clock.textContent = "Chat time: " + Math.max(0, Math.ceil((endsAt - Date.now()) / 1000)) + "s";
+}, 250);
 function el(tag, text, props) { const e = Object.assign(document.createElement(tag), props); if (text) e.textContent = text; return e; }
 function show(key, ...kids) { if (key === view) return; view = key; app.replaceChildren(...kids); scrollTo(0, 0); }
 
@@ -87,7 +96,7 @@ function landing() {
   };
   stack.append(el("i"), el("i")); demo();
   const steps = el("ol");
-  ["Create a room and send your match the link.", "Each of you writes up to five secret questions.", "Answer card by card. Swipe to pass or move on."].forEach(t => steps.append(el("li", t)));
+  ["Create a room and send your match the link.", "Each of you writes up to five secret questions.", "Answer a card, then chat about it for up to a minute."].forEach(t => steps.append(el("li", t)));
   show("landing", el("h1", "Get closer before you meet."), el("p", "A live question card game for two people who are just getting to know each other."),
     stack, el("button", "Start playing", { onclick: join }), el("h2", "How it works"), steps,
     el("p", "Icebreakers, real talk and romance. A spicy round opens only if you both say yes."));
@@ -139,8 +148,31 @@ function receive(e) {
   fill.style.width = (s.i + 1) / s.total * 100 + "%"; bar.append(fill);
   const kids = [bar, card];
   if (answered) {
-    swipeable(card, () => send({ type: "next", i: s.i }));
-    kids.push(el("p", "Swipe the card for the next one", { className: "hint" }));
+    endsAt = Date.now() + s.left;
+    const key = "card" + s.i + answered;
+    if (view !== key) {
+      card.classList.add("answered");
+      const list = el("div", "", { className: "chat" }), hint = el("p", "", { className: "hint" });
+      const input = el("input", "", { placeholder: "Say something about it", maxLength: 300 });
+      const say = () => { if (input.value.trim() && send({ type: "chat", i: s.i, text: input.value })) input.value = ""; };
+      input.onkeydown = e => { if (e.key === "Enter") say(); };
+      const row = el("div", "", { className: "row" });
+      row.append(input, el("button", "Send", { onclick: say }));
+      swipeable(card, () => { send({ type: "next", i: s.i }); return false; });
+      let count = -1;
+      updateChat = s => {
+        if (s.chat.length !== count) {
+          count = s.chat.length;
+          list.replaceChildren(...s.chat.map(m => el("p", m.text, { className: m.from === s.me ? "me" : "" })));
+          list.scrollTop = list.scrollHeight;
+        }
+        const them = s.names[1 - s.me];
+        hint.textContent = s.skip[s.me] ? "Waiting for " + them + " to swipe"
+          : s.skip[1 - s.me] ? them + " is ready. Swipe the card to move on" : "Both swipe the card to move on early";
+      };
+      show(key, ...kids, el("p", "", { id: "clock", className: "hint" }), list, row, hint);
+    }
+    return updateChat(s);
   } else if (mine) {
     const box = el("textarea", "", { placeholder: "Type your answer", maxLength: 300, rows: 3 });
     swipeable(card, dir => {

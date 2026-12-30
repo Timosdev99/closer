@@ -46,6 +46,27 @@ function deal(r) {
   return cards;
 }
 
+const CHAT_MS = Number(process.env.CHAT_MS) || 60000;
+
+function nextCard(r) {
+  clearTimeout(r.timer);
+  r.i++;
+  r.answer = null;
+}
+
+function startChat(r) {
+  r.chat = [];
+  r.skip = [false, false];
+  r.endsAt = Date.now() + CHAT_MS;
+  const tick = () => {
+    // wait for a player who is reconnecting instead of skipping past them
+    if (r.players.some(p => p.ws.readyState !== 1)) return (r.timer = setTimeout(tick, 3000));
+    nextCard(r);
+    broadcast(r);
+  };
+  r.timer = setTimeout(tick, CHAT_MS);
+}
+
 function broadcast(r) {
   r.players.forEach((p, me) => {
     if (p.ws.readyState !== 1) return;
@@ -53,6 +74,8 @@ function broadcast(r) {
     p.ws.send(JSON.stringify({
       code: r.code, me, token: p.token, online: r.players.map(x => x.ws.readyState === 1), names: r.players.map(x => x.name), ready: r.players.map(x => !!x.qs),
       started: !!r.cards, i: r.i, total: r.cards?.length, card: c && { ...c, answer: r.answer },
+      chat: r.answer === null ? [] : r.chat, skip: r.answer === null ? [] : r.skip,
+      left: r.answer === null ? 0 : Math.max(0, r.endsAt - Date.now()),
       done: !!r.cards && !c,
     }));
   });
@@ -94,8 +117,17 @@ wss.on("connection", ws => {
     } else {
       const c = room.cards?.[room.i];
       if (!c || m.i !== room.i) return;
-      if (m.type === "answer" && c.to === me && room.answer === null) room.answer = clean(m.text, 300) || "(passed)";
-      else if (m.type === "next" && room.answer !== null) { room.i++; room.answer = null; }
+      if (m.type === "answer" && c.to === me && room.answer === null) {
+        room.answer = clean(m.text, 300) || "(passed)";
+        startChat(room);
+      } else if (room.answer === null) return;
+      else if (m.type === "chat") {
+        const text = clean(m.text, 300);
+        if (text && room.chat.length < 60) room.chat.push({ from: me, text });
+      } else if (m.type === "next") {
+        room.skip[me] = true;
+        if (room.skip.every(Boolean)) nextCard(room);
+      }
     }
     broadcast(room);
   });
